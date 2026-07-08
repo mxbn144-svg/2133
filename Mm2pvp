@@ -1,0 +1,317 @@
+-- ============================================
+-- MM2 PVP - Aimbot + ESP + AutoShoot
+-- ТОЛЬКО ДЛЯ ТРЕНИРОВОЧНОЙ ИГРЫ!
+-- ============================================
+
+local player = game.Players.LocalPlayer
+local mouse = player:GetMouse()
+local runService = game:GetService("RunService")
+local players = game:GetService("Players")
+
+-- ===== ПЕРЕМЕННЫЕ =====
+local aimbotEnabled = false
+local espEnabled = false
+local autoShootEnabled = false
+local target = nil
+local espObjects = {}
+local isDead = false
+
+-- ===== ПРОВЕРКА ЖИВОСТИ =====
+local function checkAlive()
+    local char = player.Character
+    if not char or not char:FindFirstChild("Humanoid") or char.Humanoid.Health <= 0 then
+        isDead = true
+        -- Очищаем ESP при смерти
+        for _, v in pairs(espObjects) do
+            pcall(function() v:Destroy() end)
+        end
+        espObjects = {}
+        target = nil
+        return false
+    end
+    isDead = false
+    return true
+end
+
+-- ===== ПОИСК БЛИЖАЙШЕГО ВРАГА =====
+local function getClosestEnemy()
+    local char = player.Character
+    if not char then return nil end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    
+    local closest = nil
+    local closestDist = math.huge
+    
+    for _, plr in pairs(players:GetPlayers()) do
+        if plr ~= player and plr.Character and plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health > 0 then
+            local targetRoot = plr.Character:FindFirstChild("HumanoidRootPart")
+            if targetRoot then
+                local dist = (root.Position - targetRoot.Position).Magnitude
+                if dist < closestDist and dist < 150 then -- Дальность 150
+                    closest = plr
+                    closestDist = dist
+                end
+            end
+        end
+    end
+    
+    return closest
+end
+
+-- ===== НАВЕДЕНИЕ НА ВРАГА (AIMBOT) =====
+local function aimAtEnemy()
+    if not aimbotEnabled then return end
+    if not checkAlive() then return end
+    
+    local enemy = getClosestEnemy()
+    if not enemy or not enemy.Character then return end
+    
+    local targetPart = enemy.Character:FindFirstChild("Head") or enemy.Character:FindFirstChild("HumanoidRootPart")
+    if not targetPart then return end
+    
+    -- Получаем позицию цели на экране
+    local vector, onScreen = workspace.CurrentCamera:WorldToViewportPoint(targetPart.Position)
+    if onScreen then
+        -- Плавное наведение
+        mouse.MoveMouse(vector.X, vector.Y)
+        target = enemy
+    end
+end
+
+-- ===== АВТОСТРЕЛЬБА =====
+local function autoShoot()
+    if not autoShootEnabled then return end
+    if not checkAlive() then return end
+    if not target or not target.Character then 
+        target = getClosestEnemy()
+        return 
+    end
+    
+    local targetPart = target.Character:FindFirstChild("Head") or target.Character:FindFirstChild("HumanoidRootPart")
+    if not targetPart then return end
+    
+    local vector, onScreen = workspace.CurrentCamera:WorldToViewportPoint(targetPart.Position)
+    if onScreen and vector.Z < 150 then -- Дальность стрельбы
+        mouse.Button1Down:Click()
+        wait(0.05)
+        mouse.Button1Up:Click()
+    end
+end
+
+-- ===== ESP (ПОДСВЕТКА ВРАГОВ) =====
+local function updateESP()
+    if not espEnabled then
+        -- Удаляем всю подсветку
+        for _, v in pairs(espObjects) do
+            pcall(function() v:Destroy() end)
+        end
+        espObjects = {}
+        return
+    end
+    
+    if not checkAlive() then return end
+    
+    -- Удаляем старые объекты
+    for _, v in pairs(espObjects) do
+        pcall(function() v:Destroy() end)
+    end
+    espObjects = {}
+    
+    -- Создаём подсветку для всех врагов
+    for _, plr in pairs(players:GetPlayers()) do
+        if plr ~= player and plr.Character and plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health > 0 then
+            local char = plr.Character
+            -- Через Highlight
+            local highlight = Instance.new("Highlight")
+            highlight.Parent = char
+            highlight.FillColor = Color3.fromRGB(255, 0, 0)
+            highlight.FillTransparency = 0.4
+            highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+            highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            table.insert(espObjects, highlight)
+            
+            -- Добавляем имя над головой
+            local billboard = Instance.new("BillboardGui")
+            billboard.Parent = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+            billboard.Size = UDim2.new(0, 100, 0, 30)
+            billboard.Adornee = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+            billboard.AlwaysOnTop = true
+            
+            local nameLabel = Instance.new("TextLabel")
+            nameLabel.Parent = billboard
+            nameLabel.Size = UDim2.new(1, 0, 1, 0)
+            nameLabel.BackgroundTransparency = 1
+            nameLabel.Text = plr.Name .. " ❤️" .. math.round(plr.Character.Humanoid.Health)
+            nameLabel.TextColor3 = Color3.fromRGB(255, 0, 0)
+            nameLabel.TextScaled = true
+            nameLabel.Font = Enum.Font.GothamBold
+            table.insert(espObjects, billboard)
+        end
+    end
+end
+
+-- ===== СОЗДАНИЕ МЕНЮ =====
+local screenGui = Instance.new("ScreenGui")
+screenGui.Parent = player.PlayerGui
+screenGui.Name = "MM2PVP_Menu"
+
+-- Фон меню
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 240, 0, 350)
+mainFrame.Position = UDim2.new(0.01, 0, 0.1, 0)
+mainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 25)
+mainFrame.BackgroundTransparency = 0.1
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = screenGui
+
+-- Заголовок
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 40)
+title.Text = "🎯 MM2 PVP Меню"
+title.TextColor3 = Color3.fromRGB(255, 200, 50)
+title.BackgroundTransparency = 1
+title.TextScaled = true
+title.Font = Enum.Font.GothamBold
+title.Parent = mainFrame
+
+-- ===== ФУНКЦИЯ СОЗДАНИЯ КНОПОК =====
+local function createButton(text, posY, color, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.9, 0, 0, 38)
+    btn.Position = UDim2.new(0.05, 0, posY, 0)
+    btn.Text = text
+    btn.BackgroundColor3 = color
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.Font = Enum.Font.Gotham
+    btn.Parent = mainFrame
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+-- ===== КНОПКИ =====
+createButton("🎯 Aimbot [ВКЛ]", 0.15, Color3.fromRGB(0, 150, 255), function()
+    aimbotEnabled = not aimbotEnabled
+    if aimbotEnabled then
+        createButton("🎯 Aimbot [ВЫКЛ]", 0.15, Color3.fromRGB(255, 50, 50), function()
+            aimbotEnabled = false
+            -- Пересоздаём кнопку
+        end)
+    end
+end)
+
+createButton("👁 ESP [ВКЛ]", 0.30, Color3.fromRGB(0, 200, 100), function()
+    espEnabled = not espEnabled
+    updateESP()
+end)
+
+createButton("🔫 Автострельба [ВКЛ]", 0.45, Color3.fromRGB(200, 100, 0), function()
+    autoShootEnabled = not autoShootEnabled
+end)
+
+createButton("💨 Скорость x2", 0.60, Color3.fromRGB(150, 0, 200), function()
+    local char = player.Character
+    if char and char:FindFirstChild("Humanoid") then
+        local hum = char.Humanoid
+        if hum.WalkSpeed == 16 then
+            hum.WalkSpeed = 32
+        else
+            hum.WalkSpeed = 16
+        end
+    end
+end)
+
+-- Кнопка очистки
+createButton("🗑 Очистить ESP", 0.75, Color3.fromRGB(255, 0, 0), function()
+    for _, v in pairs(espObjects) do
+        pcall(function() v:Destroy() end)
+    end
+    espObjects = {}
+    espEnabled = false
+end)
+
+-- Кнопка закрытия
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0.3, 0, 0, 30)
+closeBtn.Position = UDim2.new(0.7, 0, 0.88, 0)
+closeBtn.Text = "✕ Закрыть"
+closeBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.TextScaled = true
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.Parent = mainFrame
+closeBtn.MouseButton1Click:Connect(function()
+    -- Очищаем всё при закрытии
+    for _, v in pairs(espObjects) do
+        pcall(function() v:Destroy() end)
+    end
+    espObjects = {}
+    screenGui:Destroy()
+end)
+
+-- ===== ОСНОВНОЙ ЦИКЛ =====
+runService.RenderStepped:Connect(function()
+    if not checkAlive() then
+        -- Если игрок мёртв - очищаем ESP
+        if espEnabled then
+            for _, v in pairs(espObjects) do
+                pcall(function() v:Destroy() end)
+            end
+            espObjects = {}
+        end
+        target = nil
+        return
+    end
+    
+    -- Аимбот
+    if aimbotEnabled then
+        aimAtEnemy()
+    end
+    
+    -- Автострельба
+    if autoShootEnabled and aimbotEnabled then
+        autoShoot()
+    end
+    
+    -- Обновление ESP
+    if espEnabled then
+        updateESP()
+    end
+end)
+
+-- ===== ОЧИСТКА ПРИ СМЕРТИ =====
+player.CharacterAdded:Connect(function(char)
+    wait(1)
+    -- Очищаем старые ESP объекты
+    for _, v in pairs(espObjects) do
+        pcall(function() v:Destroy() end)
+    end
+    espObjects = {}
+    target = nil
+    isDead = false
+    
+    -- Восстанавливаем скорость
+    local hum = char:FindFirstChild("Humanoid")
+    if hum then
+        hum.WalkSpeed = 16
+    end
+end)
+
+-- ===== ОЧИСТКА ПРИ ВЫХОДЕ =====
+game:GetService("Players").LocalPlayer:GetPropertyChangedSignal("Character"):Connect(function()
+    if not player.Character then
+        for _, v in pairs(espObjects) do
+            pcall(function() v:Destroy() end)
+        end
+        espObjects = {}
+        target = nil
+    end
+end)
+
+print("✅ MM2 PVP Меню загружено!")
+print("🎯 Aimbot - наводится на врагов")
+print("👁 ESP - подсвечивает врагов")
+print("🔫 Автострельба - стреляет по врагам")
+print("💀 При смерти/перезаходе всё очищается!")
